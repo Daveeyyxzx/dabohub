@@ -4,7 +4,7 @@
     Standalone Roblox UI built from native instances:
       - Glass/gradient dark theme, glow accents, vector-drawn icons
       - Sidebar with in-menu Dabo Hub "D" logo + wordmark
-      - Tabs: Auto (Winter Roll + Winter Fishing + Christmas Presents) / Settings (Timing + Logs + About)
+      - Tabs: Winter Auto Farm (Winter Roll + Fishing + Auto Christmas Present + Auto Winter Grades) / Auto Farm (Auto Dice Roll + Fast Travel) / Settings (Timing + Logs + About)
       - Draggable minimized pill with upgraded glowing "D" emblem + gradient typography
 ]]
 
@@ -1932,7 +1932,7 @@ do
     local IDLE_POLL = 1.0                       -- GetPresents poll while no flight is active
     local MAX_LOG_LINES = 200
 
-    local stats = { opened = 0, teleports = 0, failed = 0 }
+    local stats = { opened = 0, failed = 0 }
     local logLines = {}
     local flight = nil
     local santaDirty = false
@@ -1945,14 +1945,14 @@ do
     local promptTeleportedAt = setmetatable({}, { __mode = "k" })
     local staleLandings = {} -- landings from a previous flight whose models may still be fading out
 
-    local autoToggle, teleportToggle, openToggle, progressText, openedStat, teleportsStat, presentsConsole
+    local autoToggle, progressText, openedStat, presentsConsole
 
     local function log(message)
         local line = string.format("[%s][Present] %s", os.date("%H:%M:%S"), message)
         logLines[#logLines + 1] = line
         if #logLines > MAX_LOG_LINES then table.remove(logLines, 1) end
         if presentsConsole then pcall(function() presentsConsole:Append(line) end) end
-        print("[Dabo Hub][Auto Presents] " .. message)
+        print("[Dabo Hub][Auto Christmas Present] " .. message)
     end
 
     local function setProgress(text)
@@ -1963,7 +1963,6 @@ do
 
     local function refreshStats()
         if openedStat then pcall(function() openedStat:Set(stats.opened) end) end
-        if teleportsStat then pcall(function() teleportsStat:Set(stats.teleports) end) end
     end
 
     local function formatPos(v)
@@ -2161,10 +2160,10 @@ do
             local headline, detail
             if midFlight then
                 headline = string.format("Tracking %d presents from Santa's current flight.", #f.order)
-                detail = string.format("Auto Presents is opening %d presents from the current flight.", #f.order)
+                detail = string.format("Auto Christmas Present is opening %d presents from the current flight.", #f.order)
             else
                 headline = string.format("Santa is on his way with %d presents. First drop in %.1fs.", #f.order, wait)
-                detail = string.format("Auto Presents is tracking %d presents. First drop in %.0fs.", #f.order, wait)
+                detail = string.format("Auto Christmas Present is tracking %d presents. First drop in %.0fs.", #f.order, wait)
             end
             log(headline)
             if window and running then
@@ -2194,7 +2193,6 @@ do
         if not teleportTo(root, present.landing) then return false end
         present.lastTeleportAt = os.clock()
         present.teleported = true
-        stats.teleports += 1
         refreshStats()
         if label == "drop" then
             log(string.format("Present #%d dropped - teleported to landing %s (lands in %.1fs).",
@@ -2334,7 +2332,6 @@ do
                             and (not teleportedAt or os.clock() - teleportedAt > 0.3) then
                             if teleportTo(root, position) then
                                 promptTeleportedAt[prompt] = os.clock()
-                                stats.teleports += 1
                                 refreshStats()
                                 log("Present with no schedule entry found - teleported to it.")
                             end
@@ -2470,14 +2467,11 @@ do
     local function forcePresentActions()
         teleportEnabled = true
         autoOpenEnabled = true
-        if teleportToggle then pcall(function() teleportToggle:Set(true) end) end
-        if openToggle then pcall(function() openToggle:Set(true) end) end
     end
 
     local function setRunning(enabled)
         enabled = enabled and true or false
-        -- Master Auto Presents always teleports to each landing and opens the present;
-        -- stale saved sub-toggle values (false) must never leave the worker running idle.
+        -- One master toggle drives both the landing teleport and the automatic open.
         if enabled then forcePresentActions() end
         if enabled == running then return end
         if enabled then
@@ -2485,7 +2479,7 @@ do
             runToken += 1
             santaDirty = true
             lastRefreshAt = -math.huge
-            log("Auto Presents enabled (teleport + auto-open).")
+            log("Auto Christmas Present enabled (teleport + auto-open).")
             if not getPresentsRemote then
                 log("WARNING: RF.GetPresents not found - only prompts already in the folder can be opened.")
             end
@@ -2493,8 +2487,8 @@ do
         else
             running = false
             runToken += 1
-            setProgress("Off - enable Auto Presents to start.")
-            log("Auto Presents disabled.")
+            setProgress("Off - enable Auto Christmas Present to start.")
+            log("Auto Christmas Present disabled.")
         end
     end
 
@@ -2565,35 +2559,16 @@ do
     autoTab:CreateSection({ name = "Christmas Presents" })
 
     autoToggle = autoTab:CreateToggle({
-        name = "Auto Presents (teleport + open)",
-        description = "Tracks Santa's presents through RF.GetPresents, teleports to each landing as it drops, then opens it. Enabling this forces teleport and auto-open on.",
+        name = "Auto Christmas Present",
+        description = "Tracks Santa's presents through RF.GetPresents, teleports to each landing as it drops, then opens it automatically. One toggle handles both actions.",
         value = false,
         flag = "AutoChristmasPresentsEnabled",
         forgetState = true,
         callback = function(enabled) setRunning(enabled) end,
     })
 
-    teleportToggle = autoTab:CreateToggle({
-        name = "Teleport to landing",
-        description = "Teleport to a present's landing point the moment it starts falling. Forced on when Auto Presents is enabled.",
-        value = true,
-        flag = "PresentAutoTeleport",
-        forgetState = true,
-        callback = function(enabled) teleportEnabled = enabled == true end,
-    })
-
-    openToggle = autoTab:CreateToggle({
-        name = "Auto open present",
-        description = "Triggers the present's own ProximityPrompt when it lands; falls back to RF.Open if the prompt is unavailable. Forced on when Auto Presents is enabled.",
-        value = true,
-        flag = "PresentAutoOpen",
-        forgetState = true,
-        callback = function(enabled) autoOpenEnabled = enabled == true end,
-    })
-
     openedStat = autoTab:CreateStat({ name = "Presents opened", value = 0 })
-    teleportsStat = autoTab:CreateStat({ name = "Teleports", value = 0 })
-    progressText = autoTab:CreateText({ name = "Present status", text = "Off - enable Auto Presents to start." })
+    progressText = autoTab:CreateText({ name = "Present status", text = "Off - enable Auto Christmas Present to start." })
 
     settingsTab:CreateSection({ name = "Christmas Presents - Timing" })
     settingsTab:CreateSlider({
@@ -2626,7 +2601,7 @@ do
     settingsTab:CreateButton({
         name = "Reset present stats",
         callback = function()
-            stats.opened, stats.teleports, stats.failed = 0, 0, 0
+            stats.opened, stats.failed = 0, 0
             refreshStats()
             log("Present stats reset.")
         end,
@@ -2690,7 +2665,6 @@ do
                 autoOpen = autoOpenEnabled,
                 openDelay = openDelay,
                 opened = stats.opened,
-                teleports = stats.teleports,
                 failed = stats.failed,
                 status = lastProgressText,
                 flight = snapshot,
@@ -2701,9 +2675,1131 @@ do
     }
 
     if getPresentsRemote then
-        log(string.format("Present module ready (GetPresents + Open found, fall time %.1fs). Toggle Auto Presents to start.", FALL_TIME))
+        log(string.format("Present module ready (GetPresents + Open found, fall time %.1fs). Toggle Auto Christmas Present to start.", FALL_TIME))
     else
         warn("[Dabo Hub] ChristmasSantaService RF.GetPresents not found - present module disabled.")
+    end
+end
+
+-- ============================================================================
+-- 6b. Module D: Auto Dice Roll (normal hub roll, fastest server pace)
+-- ============================================================================
+local FarmRoll = {}
+do
+    local rollRemote, setAutoRollRemote
+    do
+        local network = ReplicatedStorage:WaitForChild("Network", 20)
+        local service = network and network:WaitForChild("RollService", 10)
+        local rf = service and service:WaitForChild("RF", 10)
+        local re = service and service:WaitForChild("RE", 10)
+        rollRemote = rf and rf:WaitForChild("RollDice", 10)
+        setAutoRollRemote = re and re:WaitForChild("SetAutoRoll", 10)
+    end
+
+    local BuffController = requireCached({ "Framework", "Features", "Buffs", "BuffController" })
+    local DataController = requireCached({ "Framework", "Features", "Data", "DataController" })
+    local WinterWorld = requireCached({ "Framework", "Features", "Christmas", "WinterWorld" })
+    local WinterUnits = requireCached({ "Framework", "Features", "Christmas", "WinterUnits" })
+
+    local running = false
+    local runToken = 0
+    local workerBusy = false
+    local manualQueued = false
+    local lastNotHubLogAt = 0
+    local lastStockOffAt = -math.huge
+    local nextCallAt = 0
+    local retryDelay = 0.05
+    local MAX_LOG_LINES = 200
+    local logLines = {}
+
+    local stats = {
+        rolls = 0, units = 0, rejected = 0, errors = 0,
+        lastLatencyMs = 0, lastGap = 0, avgGap = 0, gapCount = 0,
+        lastAcceptedAt = nil, lastSummary = "Nothing yet.",
+    }
+
+    local autoToggle, rollConsole, lastRollText, timingText
+    local rollsStat, unitsStat, cooldownStat, latencyStat, intervalStat
+
+    local function log(message)
+        local line = string.format("[%s][Dice] %s", os.date("%H:%M:%S"), message)
+        logLines[#logLines + 1] = line
+        if #logLines > MAX_LOG_LINES then table.remove(logLines, 1) end
+        if rollConsole then pcall(function() rollConsole:Append(line) end) end
+        print("[Dabo Hub][Auto Dice Roll] " .. message)
+    end
+
+    local function isInWinter()
+        if WinterWorld and type(WinterWorld.IsIn) == "function" then
+            local ok, value = pcall(WinterWorld.IsIn)
+            if ok then return value == true end
+        end
+        return nil
+    end
+
+    local function getRollDuration()
+        if BuffController and type(BuffController.GetBuff) == "function" then
+            local ok, value = pcall(function() return BuffController.GetBuff("Roll Duration") end)
+            if ok and type(value) == "number" and value > 0 then return value end
+        end
+        return 0.55
+    end
+
+    local function stockAutoRollOn()
+        if not DataController then return false end
+        local ok, value = pcall(function() return DataController.AutoRoll() end)
+        return ok and value == true
+    end
+
+    local function setStockAutoRollOff(force)
+        if not setAutoRollRemote then return end
+        local wasOn = stockAutoRollOn()
+        if force or wasOn then
+            pcall(function() setAutoRollRemote:FireServer(false) end)
+            if wasOn and (force or (os.clock() - lastStockOffAt) > 1) then
+                log("Stock Auto Roll was on - switched it off (prevents conflicting rolls).")
+            end
+            lastStockOffAt = os.clock()
+        end
+    end
+
+    local function unitLabel(item)
+        local text = tostring(item.result or "?")
+        if item.mutation then text = text .. " [" .. tostring(item.mutation) .. "]" end
+        if item.autoSold == true then text = text .. " (auto-sold)" else text = text .. " (kept)" end
+        return text
+    end
+
+    local function refreshTiming()
+        local cooldown = getRollDuration()
+        if cooldownStat then pcall(function() cooldownStat:Set(string.format("%.3fs", cooldown)) end) end
+        if latencyStat then pcall(function() latencyStat:Set(string.format("%.0f ms", stats.lastLatencyMs)) end) end
+        if intervalStat then
+            local value = stats.gapCount > 0
+                and string.format("%.3fs (avg %.3fs)", stats.lastGap, stats.avgGap)
+                or "--"
+            pcall(function() intervalStat:Set(value) end)
+        end
+        if timingText then
+            local value = string.format(
+                "Server cooldown %.3fs | last call %.0f ms | last accepted interval %.3fs | average %.3fs | rejected %d",
+                cooldown, stats.lastLatencyMs, stats.lastGap, stats.avgGap, stats.rejected)
+            pcall(function() timingText:Set(value) end)
+        end
+    end
+
+    local function refreshStats()
+        if rollsStat then pcall(function() rollsStat:Set(stats.rolls) end) end
+        if unitsStat then pcall(function() unitsStat:Set(stats.units) end) end
+        if lastRollText then pcall(function() lastRollText:Set(stats.lastSummary) end) end
+        refreshTiming()
+    end
+
+    local function invokeRoll()
+        local callAt = os.clock()
+        AC.trackRemote()
+        local ok, packed = pcall(function()
+            return pack(rollRemote:InvokeServer(false))
+        end)
+        local returnedAt = os.clock()
+        if not ok then
+            return false, nil, tostring(packed), callAt, returnedAt
+        end
+        local results = packed[1]
+        if type(results) == "table" and #results > 0 then
+            return true, results, nil, callAt, returnedAt
+        end
+        local reason = type(packed[2]) == "string" and packed[2] or "rejected"
+        return false, nil, reason, callAt, returnedAt
+    end
+
+    local function handleRoll(results, callAt, returnedAt)
+        stats.rolls += 1
+        stats.lastLatencyMs = math.max(0, (returnedAt - callAt) * 1000)
+        if stats.lastAcceptedAt then
+            local gap = math.max(0, callAt - stats.lastAcceptedAt)
+            stats.lastGap = gap
+            stats.gapCount += 1
+            stats.avgGap = stats.avgGap + (gap - stats.avgGap) / stats.gapCount
+        end
+        stats.lastAcceptedAt = callAt
+
+        local labels = {}
+        for _, item in ipairs(results) do
+            if type(item) == "table" then
+                stats.units += 1
+                labels[#labels + 1] = unitLabel(item)
+            end
+        end
+        stats.lastSummary = #labels > 0 and table.concat(labels, ", ") or "Roll returned no units."
+        log(string.format("Roll #%d (%.0f ms, %d units): %s", stats.rolls, stats.lastLatencyMs,
+            #labels, stats.lastSummary))
+        refreshStats()
+    end
+
+    local function doCycle(shouldContinue, manual)
+        if not shouldContinue() then return end
+        setStockAutoRollOff(false)
+
+        local inWinter = isInWinter()
+        if inWinter == true then
+            local now = os.clock()
+            if manual or (now - lastNotHubLogAt) > 5 then
+                lastNotHubLogAt = now
+                local message = "In the winter event - normal Auto Dice Roll is paused. Use Winter Roll there."
+                log(message)
+                if manual and window then
+                    pcall(function() window:Notify({ title = "Dice roll paused", content = message, duration = 4 }) end)
+                end
+            end
+            waitActive(shouldContinue, 0.75)
+            return
+        end
+
+        while shouldContinue() do
+            setStockAutoRollOff(false)
+            local now = os.clock()
+            if now < nextCallAt then
+                if not waitActive(shouldContinue, nextCallAt - now) then return end
+            end
+
+            local ok, results, reason, callAt, returnedAt = invokeRoll()
+            if not ok then
+                if reason == "ChangingWorld" then
+                    waitActive(shouldContinue, 0.2)
+                else
+                    stats.rejected += 1
+                    retryDelay = AC.jitter(0.035, 0.045)
+                    nextCallAt = returnedAt + retryDelay
+                    refreshTiming()
+                    if manual then
+                        log("Roll was not accepted (" .. tostring(reason) .. ").")
+                        return
+                    end
+                    if not waitActive(shouldContinue, retryDelay) then return end
+                end
+            else
+                handleRoll(results, callAt, returnedAt)
+                -- The server clears its roll lock after "Roll Duration" from when the request
+                -- reached it. Scheduling from dispatch time plus a small jittered safety margin
+                -- hits the first accepted slot without fixed-interval spam.
+                local cooldown = math.max(0.12, getRollDuration())
+                local safety = AC.jitter(0.018, 0.022)
+                nextCallAt = callAt + cooldown + safety
+                AC.markRemote("RollDice", math.max(0, nextCallAt - os.clock()))
+                refreshTiming()
+                if manual then return end
+            end
+        end
+    end
+
+    local function ensureWorker()
+        if workerBusy then return end
+        workerBusy = true
+        task.spawn(function()
+            while running or manualQueued do
+                local manual = false
+                local token = runToken
+                if not running then
+                    manual = true
+                    manualQueued = false
+                    token = nil
+                end
+                local shouldContinue = function()
+                    if manual then return true end
+                    return running and runToken == token
+                end
+                local ok, err = pcall(doCycle, shouldContinue, manual)
+                if not ok then
+                    stats.errors += 1
+                    log("Cycle error: " .. tostring(err))
+                    if shouldContinue() then waitActive(shouldContinue, 0.5) end
+                end
+            end
+            workerBusy = false
+        end)
+    end
+
+    local function setRunning(enabled)
+        enabled = enabled and true or false
+        if enabled then
+            if running then return end
+            running = true
+            runToken += 1
+            nextCallAt = 0
+            lastNotHubLogAt = 0
+            setStockAutoRollOff(true)
+            log("Auto Dice Roll enabled (direct RF.RollDice, server-cooldown timed with jitter).")
+            ensureWorker()
+        else
+            if not running then return end
+            running = false
+            runToken += 1
+            log("Auto Dice Roll disabled.")
+        end
+    end
+
+    farmTab:CreateSection({ name = "Auto Dice Roll" })
+    autoToggle = farmTab:CreateToggle({
+        name = "Auto Dice Roll",
+        description = "Rolls normal dice directly through RF.RollDice(false), timed to the live Roll Duration buff with jittered safety margin. Pauses while in the winter event.",
+        value = false,
+        flag = "AutoFarmRollEnabled",
+        forgetState = true,
+        callback = function(enabled) setRunning(enabled) end,
+    })
+
+    farmTab:CreateButton({
+        name = "Roll Once",
+        description = "Makes one direct normal roll when the server cooldown is ready.",
+        primary = true,
+        callback = function()
+            if running then
+                pcall(function()
+                    window:Notify({
+                        title = "Auto Dice Roll is running",
+                        content = "Turn off Auto Dice Roll before using Roll Once.",
+                        duration = 4,
+                    })
+                end)
+                return
+            end
+            if workerBusy or manualQueued then
+                pcall(function() window:Notify({ title = "Busy", content = "A roll is already in progress.", duration = 3 }) end)
+                return
+            end
+            manualQueued = true
+            ensureWorker()
+        end,
+    })
+
+    timingText = farmTab:CreateText({ name = "Roll timing", text = "Waiting for first roll..." })
+    rollsStat = farmTab:CreateStat({ name = "Rolls", value = 0 })
+    unitsStat = farmTab:CreateStat({ name = "Units rolled", value = 0 })
+    cooldownStat = farmTab:CreateStat({ name = "Server cooldown", value = string.format("%.3fs", getRollDuration()) })
+    latencyStat = farmTab:CreateStat({ name = "Last call time", value = "0 ms" })
+    intervalStat = farmTab:CreateStat({ name = "Accepted interval", value = "--" })
+    lastRollText = farmTab:CreateText({ name = "Last roll result", text = "Nothing yet." })
+
+    settingsTab:CreateSection({ name = "Auto Dice Roll - Log" })
+    rollConsole = settingsTab:CreateConsole({
+        name = "Dice roll log",
+        height = 140,
+        follow = true,
+        maxLines = MAX_LOG_LINES,
+    })
+    for _, line in ipairs(logLines) do rollConsole:Append(line) end
+
+    settingsTab:CreateButton({
+        name = "Clear dice roll log",
+        callback = function()
+            table.clear(logLines)
+            if rollConsole then rollConsole:Clear() end
+        end,
+    })
+    settingsTab:CreateButton({
+        name = "Reset dice roll stats",
+        callback = function()
+            stats.rolls, stats.units, stats.rejected, stats.errors = 0, 0, 0, 0
+            stats.lastLatencyMs, stats.lastGap, stats.avgGap, stats.gapCount = 0, 0, 0, 0
+            stats.lastAcceptedAt, stats.lastSummary = nil, "Nothing yet."
+            nextCallAt = 0
+            refreshStats()
+            log("Dice roll stats reset.")
+        end,
+    })
+
+    local function cleanup()
+        running = false
+        manualQueued = false
+        runToken += 1
+    end
+
+    FarmRoll.cleanup = cleanup
+    FarmRoll.remote = rollRemote
+    refreshTiming()
+
+    getgenv().__AutoFarmRollCleanup = cleanup
+    getgenv().__AutoFarmRoll = {
+        setAuto = function(enabled)
+            enabled = enabled and true or false
+            if autoToggle then pcall(function() autoToggle:Set(enabled) end) end
+            setRunning(enabled)
+        end,
+        rollOnce = function()
+            if running or workerBusy or manualQueued then return false end
+            manualQueued = true
+            ensureWorker()
+            return true
+        end,
+        getState = function()
+            return {
+                running = running,
+                workerBusy = workerBusy,
+                inWinter = isInWinter(),
+                cooldown = getRollDuration(),
+                lastLatencyMs = stats.lastLatencyMs,
+                lastGap = stats.lastGap,
+                avgGap = stats.avgGap,
+                rolls = stats.rolls,
+                units = stats.units,
+                rejected = stats.rejected,
+                errors = stats.errors,
+                lastSummary = stats.lastSummary,
+                stockAutoRoll = stockAutoRollOn(),
+                log = table.concat(logLines, "\n"),
+            }
+        end,
+        cleanup = cleanup,
+    }
+
+    if rollRemote then
+        log(string.format("Auto Dice Roll ready | live cooldown %.3fs | Stock Auto Roll: %s",
+            getRollDuration(), tostring(stockAutoRollOn())))
+    else
+        warn("[Dabo Hub] RollService RF.RollDice not found - Auto Dice Roll disabled.")
+    end
+end
+
+-- ============================================================================
+-- 6c. Module E: Fast Travel (Winter Event Portal / Hub)
+-- ============================================================================
+local ChristmasTravel = {}
+do
+    local travelRemote = getRemote("ChristmasService", "RF", "Travel")
+    local WinterWorld = requireCached({ "Framework", "Features", "Christmas", "WinterWorld" })
+
+    local busy = false
+    local runToken = 0
+    local cooldownUntil = 0
+    local MAX_LOG_LINES = 100
+    local logLines = {}
+    local stats = { attempts = 0, success = 0, failed = 0, lastMs = 0, lastResult = "Idle." }
+
+    local travelConsole, statusText, lastTravelStat, successStat, failedStat
+
+    local function log(message)
+        local line = string.format("[%s][Travel] %s", os.date("%H:%M:%S"), message)
+        logLines[#logLines + 1] = line
+        if #logLines > MAX_LOG_LINES then table.remove(logLines, 1) end
+        if travelConsole then pcall(function() travelConsole:Append(line) end) end
+        print("[Dabo Hub][Fast Travel] " .. message)
+    end
+
+    local function setStatus(text)
+        if statusText then pcall(function() statusText:Set(text) end) end
+    end
+
+    local function refreshStats()
+        if lastTravelStat then
+            pcall(function() lastTravelStat:Set(stats.lastResult) end)
+        end
+        if successStat then pcall(function() successStat:Set(stats.success) end) end
+        if failedStat then pcall(function() failedStat:Set(stats.failed) end) end
+    end
+
+    local function destinationLabel(destination)
+        if destination == "Christmas" then return "Winter Event Portal" end
+        if destination == "Hub" then return "Hub" end
+        return tostring(destination)
+    end
+
+    local function isInWinter()
+        if WinterWorld and type(WinterWorld.IsIn) == "function" then
+            local ok, value = pcall(WinterWorld.IsIn)
+            if ok then return value == true end
+        end
+        return nil
+    end
+
+    local function travel(destination)
+        if destination ~= "Christmas" and destination ~= "Hub" then
+            return false, "unknown destination"
+        end
+        if not travelRemote then
+            setStatus("Travel remote not found.")
+            return false, "travel remote not found"
+        end
+        if busy then
+            local wait = math.max(0, cooldownUntil - os.clock())
+            local msg = wait > 0 and string.format("Travel cooldown: %.1fs remaining.", wait) or "Travel already in progress."
+            setStatus(msg)
+            pcall(function() window:Notify({ title = "Fast Travel", content = msg, duration = 3 }) end)
+            return false, msg
+        end
+
+        busy = true
+        local token = runToken
+        task.spawn(function()
+            local wait = cooldownUntil - os.clock()
+            if wait > 0 then
+                setStatus(string.format("Cooling down %.1fs before travel to %s...", wait, destinationLabel(destination)))
+                waitActive(function() return runToken == token end, wait)
+            end
+            if runToken ~= token then
+                busy = false
+                return
+            end
+
+            local label = destinationLabel(destination)
+            stats.attempts += 1
+            setStatus("Traveling to " .. label .. "...")
+            local callAt = os.clock()
+            AC.trackRemote()
+            local ok, result = pcall(function() return travelRemote:InvokeServer(destination) end)
+            local returnedAt = os.clock()
+            local elapsedMs = math.max(0, (returnedAt - callAt) * 1000)
+            if ok and result == true then
+                stats.success += 1
+                stats.lastMs = elapsedMs
+                stats.lastResult = string.format("%s (%.0f ms)", label, elapsedMs)
+                cooldownUntil = callAt + 2.08 + AC.jitter(0, 0.18)
+                AC.markRemote("ChristmasTravel", math.max(0, cooldownUntil - os.clock()))
+                local message = string.format("Fast travel to %s succeeded in %.0f ms.", label, elapsedMs)
+                log(message)
+                setStatus(string.format("Arrived at %s (%.0f ms).", label, elapsedMs))
+                pcall(function() window:Notify({ title = "Fast Travel", content = "Arrived at " .. label .. ".", duration = 3 }) end)
+            else
+                stats.failed += 1
+                if not ok then AC.noteError() end
+                cooldownUntil = math.max(cooldownUntil, returnedAt + 0.25)
+                local reason
+                if not ok then
+                    reason = tostring(result)
+                elseif result == false then
+                    reason = "server rejected (cooldown or event inactive)"
+                else
+                    reason = tostring(result)
+                end
+                stats.lastResult = label .. " failed"
+                log(string.format("Fast travel to %s failed: %s", label, reason))
+                setStatus("Travel to " .. label .. " failed: " .. reason)
+            end
+            refreshStats()
+            busy = false
+        end)
+        return true
+    end
+
+    farmTab:CreateSection({ name = "Fast Travel" })
+    farmTab:CreateButton({
+        name = "Travel to Winter Event Portal",
+        description = "Calls ChristmasService RF.Travel(\"Christmas\") directly, respecting the 2s server travel debounce with jitter.",
+        primary = true,
+        callback = function() travel("Christmas") end,
+    })
+    farmTab:CreateButton({
+        name = "Travel to Hub",
+        description = "Calls ChristmasService RF.Travel(\"Hub\") directly to return to the main Hub.",
+        callback = function() travel("Hub") end,
+    })
+    statusText = farmTab:CreateText({ name = "Travel status", text = "Idle." })
+    lastTravelStat = farmTab:CreateStat({ name = "Last travel", value = "Idle." })
+    successStat = farmTab:CreateStat({ name = "Successful travels", value = 0 })
+    failedStat = farmTab:CreateStat({ name = "Failed travels", value = 0 })
+
+    settingsTab:CreateSection({ name = "Fast Travel - Log" })
+    travelConsole = settingsTab:CreateConsole({
+        name = "Travel log",
+        height = 100,
+        follow = true,
+        maxLines = MAX_LOG_LINES,
+    })
+    for _, line in ipairs(logLines) do travelConsole:Append(line) end
+    settingsTab:CreateButton({
+        name = "Clear travel log",
+        callback = function()
+            table.clear(logLines)
+            if travelConsole then travelConsole:Clear() end
+        end,
+    })
+
+    local function cleanup()
+        runToken += 1
+        busy = false
+    end
+
+    ChristmasTravel.cleanup = cleanup
+    ChristmasTravel.remote = travelRemote
+
+    getgenv().__AutoChristmasTravelCleanup = cleanup
+    getgenv().__AutoChristmasTravel = {
+        travel = function(destination) return travel(destination) end,
+        toWinter = function() return travel("Christmas") end,
+        toHub = function() return travel("Hub") end,
+        getState = function()
+            return {
+                busy = busy,
+                cooldown = math.max(0, cooldownUntil - os.clock()),
+                inWinter = isInWinter(),
+                attempts = stats.attempts,
+                success = stats.success,
+                failed = stats.failed,
+                lastMs = stats.lastMs,
+                lastResult = stats.lastResult,
+                log = table.concat(logLines, "\n"),
+            }
+        end,
+        cleanup = cleanup,
+    }
+
+    if travelRemote then
+        log(string.format("Fast Travel ready | in winter: %s", tostring(isInWinter())))
+    else
+        warn("[Dabo Hub] ChristmasService RF.Travel not found - Fast Travel disabled.")
+    end
+end
+
+-- ============================================================================
+-- 6d. Module F: Auto Winter Grades
+-- ============================================================================
+local WinterGrade = {}
+do
+    local rollRemote = getRemote("WinterGradeService", "RE", "Roll")
+    local WinterWorld = requireCached({ "Framework", "Features", "Christmas", "WinterWorld" })
+    local WinterUnits = requireCached({ "Framework", "Features", "Christmas", "WinterUnits" })
+    local WinterGrades = requireCached({ "Framework", "Features", "Christmas", "WinterGrades" })
+    local WinterConfig = requireCached({ "Framework", "Features", "Christmas", "WinterConfig" })
+    local DataController = requireCached({ "Framework", "Features", "Data", "DataController" })
+
+    local grades = {}
+    if type(WinterGrades) == "table" then
+        for gradeName, cfg in pairs(WinterGrades) do
+            if type(cfg) == "table" and type(cfg.order) == "number" then
+                grades[#grades + 1] = { name = gradeName, order = cfg.order }
+            end
+        end
+        table.sort(grades, function(a, b) return a.order < b.order end)
+    end
+    local gradeOrder = {}
+    local gradeOptions = { "Off" }
+    for _, g in ipairs(grades) do
+        gradeOrder[g.name] = g.order
+        gradeOptions[#gradeOptions + 1] = g.name
+    end
+    local DEFAULT_TARGET = grades[#grades] and grades[#grades].name or "Frostfire"
+
+    local running = false
+    local runToken = 0
+    local workerBusy = false
+    local rng = Random.new()
+    local nextRollAt = 0
+    local MAX_LOG_LINES = 200
+    local logLines = {}
+    local selectedTargets = {}
+    local observedGrades = {}
+    local latestUnits = {}
+    local lastSnowflakes = nil
+    local lastNoSnowLogAt = -math.huge
+    local lastInactiveLogAt = -math.huge
+    local lastZoneLogAt = -math.huge
+    local unitCardEntry = nil
+    local UNGRADED = "__ungraded__"
+
+    local stats = {
+        rolls = 0, changes = 0, targets = 0, errors = 0, teleports = 0,
+    }
+
+    local autoToggle, unitConsole, statusText
+    local rollsStat, changesStat, targetsStat, snowStat
+
+    local function log(message)
+        local line = string.format("[%s][Grade] %s", os.date("%H:%M:%S"), message)
+        logLines[#logLines + 1] = line
+        if #logLines > MAX_LOG_LINES then table.remove(logLines, 1) end
+        if unitConsole then pcall(function() unitConsole:Append(line) end) end
+        print("[Dabo Hub][Auto Winter Grades] " .. message)
+    end
+
+    local function isInWinter()
+        if WinterWorld and type(WinterWorld.IsIn) == "function" then
+            local ok, value = pcall(WinterWorld.IsIn)
+            if ok then return value == true end
+        end
+        return nil
+    end
+
+    local function readSnowflakes()
+        if not DataController or not WinterConfig then return nil end
+        local ok, value = pcall(function()
+            local inv = DataController.Inventory()
+            if type(inv) ~= "table" then return nil end
+            local entry = inv[WinterConfig.CURRENCY]
+            if type(entry) == "table" and type(entry.amount) == "number" then
+                return entry.amount
+            end
+            local data = DataController.Inventory[WinterConfig.CURRENCY]
+            if type(data) == "table" then
+                local okCall, resolved = pcall(function() return data() end)
+                if okCall and type(resolved) == "table" and type(resolved.amount) == "number" then
+                    return resolved.amount
+                end
+            end
+            return nil
+        end)
+        if ok and type(value) == "number" then return value end
+        return nil
+    end
+
+    local function scanOwnedWinterUnits()
+        local list = {}
+        if not DataController or not WinterUnits then return list end
+        local okInv, inv = pcall(function() return DataController.Inventory() end)
+        if not okInv or type(inv) ~= "table" then return list end
+        for key, item in pairs(inv) do
+            if type(item) == "table" and type(item.name) == "string" and (tonumber(item.amount) or 0) > 0 then
+                local okUnit, isWinter = pcall(WinterUnits.IsWinterUnit, item.name)
+                if okUnit and isWinter then
+                    local attributes = type(item.attributes) == "table" and item.attributes or {}
+                    local grade = type(attributes.winterGrade) == "string" and attributes.winterGrade or nil
+                    local cost = 0
+                    pcall(function()
+                        cost = tonumber(WinterUnits.GetGradeCost(item.name, attributes)) or 0
+                    end)
+                    list[#list + 1] = {
+                        key = tostring(key),
+                        rawKey = key,
+                        name = item.name,
+                        amount = tonumber(item.amount) or 1,
+                        grade = grade,
+                        cost = cost,
+                        mutation = type(attributes.mutation) == "string" and attributes.mutation or nil,
+                    }
+                end
+            end
+        end
+        table.sort(list, function(a, b)
+            if a.name ~= b.name then return a.name < b.name end
+            return a.key < b.key
+        end)
+        return list
+    end
+
+    local function targetsReached(currentGrade, targetName)
+        local targetOrder = gradeOrder[targetName] or 0
+        local currentOrder = gradeOrder[currentGrade or ""] or 0
+        return targetOrder > 0 and currentOrder >= targetOrder
+    end
+
+    local function selectedCount(units)
+        local selected, reached = 0, 0
+        for key, target in pairs(selectedTargets) do
+            if gradeOrder[target] then
+                local owned = false
+                for _, u in ipairs(units or latestUnits) do
+                    if u.key == key then
+                        owned = true
+                        if targetsReached(u.grade, target) then reached += 1 end
+                        break
+                    end
+                end
+                if owned then selected += 1 end
+            end
+        end
+        return selected, reached
+    end
+
+    local function refreshStatus(units)
+        local selected, reached = selectedCount(units)
+        local text
+        if not rollRemote then
+            text = "WinterGradeService RE.Roll not found - module disabled."
+        elseif not running then
+            text = "Off - enable Auto Winter Grades to start."
+        elseif selected == 0 then
+            text = "Select a target grade for at least one owned winter unit."
+        elseif reached >= selected then
+            text = string.format("All %d selected unit(s) are at their target grade.", selected)
+        else
+            text = string.format("Running | selected %d | at target %d | rolls %d | snowflakes %s",
+                selected, reached, stats.rolls, formatOdds(lastSnowflakes or 0))
+        end
+        if statusText then pcall(function() statusText:Set(text) end) end
+    end
+
+    local function refreshStats()
+        if rollsStat then pcall(function() rollsStat:Set(stats.rolls) end) end
+        if changesStat then pcall(function() changesStat:Set(stats.changes) end) end
+        if targetsStat then pcall(function() targetsStat:Set(stats.targets) end) end
+        if snowStat then pcall(function() snowStat:Set(formatOdds(lastSnowflakes or 0)) end) end
+    end
+
+    local function formatUnitTitle(u, duplicateIndex)
+        local label = u.name .. (duplicateIndex and (" #" .. duplicateIndex) or "")
+        return string.format("%s [%s]", label, u.grade or "Ungraded")
+    end
+
+    local function rebuildUnitRows()
+        if unitCardEntry then
+            local index = table.find(autoTab.Cards, unitCardEntry)
+            if index then table.remove(autoTab.Cards, index) end
+            if unitCardEntry.gui then pcall(function() unitCardEntry.gui:Destroy() end) end
+            unitCardEntry = nil
+        end
+
+        local units = scanOwnedWinterUnits()
+        latestUnits = units
+        lastSnowflakes = readSnowflakes() or lastSnowflakes
+
+        local alive = {}
+        for _, u in ipairs(units) do
+            alive[u.key] = true
+            observedGrades[u.key] = observedGrades[u.key] or (u.grade or UNGRADED)
+        end
+        for key in pairs(selectedTargets) do
+            if not alive[key] then selectedTargets[key] = nil end
+        end
+
+        autoTab:CreateSection({ name = "Winter Grade Unit Targets" })
+        unitCardEntry = autoTab.Cards[#autoTab.Cards]
+
+        if #units == 0 then
+            autoTab:CreateText({
+                name = "Owned winter units",
+                text = "No winter units found in inventory. Roll winter units or press Rescan owned winter units.",
+            })
+        else
+            local counts, seen = {}, {}
+            for _, u in ipairs(units) do counts[u.name] = (counts[u.name] or 0) + 1 end
+            for _, u in ipairs(units) do
+                local duplicateIndex = nil
+                if counts[u.name] > 1 then
+                    seen[u.name] = (seen[u.name] or 0) + 1
+                    duplicateIndex = seen[u.name]
+                end
+                local key = u.key
+                local title = formatUnitTitle(u, duplicateIndex)
+                local description = string.format("Mutation: %s | cost per roll: %s snowflakes",
+                    tostring(u.mutation or "None"), formatOdds(u.cost or 0))
+                autoTab:CreateDropdown({
+                    name = title,
+                    description = description,
+                    options = gradeOptions,
+                    value = selectedTargets[key] or "Off",
+                    callback = function(choice)
+                        if choice == "Off" then
+                            selectedTargets[key] = nil
+                        else
+                            selectedTargets[key] = choice
+                        end
+                        log(string.format("Target for %s set to %s.", title, tostring(choice)))
+                        refreshStatus()
+                    end,
+                })
+            end
+        end
+
+        refreshStats()
+        refreshStatus(units)
+    end
+
+    local function ensureInGradeZone(root)
+        local zones = workspace:FindFirstChild("Zones")
+        local zoneName = WinterConfig and WinterConfig.Zones and WinterConfig.Zones.Grades or "WinterGrades"
+        local zone = zones and zones:FindFirstChild(zoneName)
+        if not (zone and zone:IsA("BasePart")) then return false, nil end
+        local localPos = zone.CFrame:PointToObjectSpace(root.Position)
+        local half = zone.Size * 0.5
+        local margin = math.max(1, (tonumber(WinterConfig and WinterConfig.GRADES_MARGIN) or 15) - 4)
+        local inside = math.abs(localPos.X) <= half.X + margin
+            and math.abs(localPos.Y) <= half.Y + margin
+            and math.abs(localPos.Z) <= half.Z + margin
+        if inside then return true, zone end
+        local offset = Vector3.new(rng:NextNumber(-3, 3), 1.5 + rng:NextNumber(0, 1.5), rng:NextNumber(-3, 3))
+        return false, zone, zone.Position + offset
+    end
+
+    local function getRoot()
+        local character = LocalPlayer.Character
+        return character and character:FindFirstChild("HumanoidRootPart")
+    end
+
+    local function updateObservations(unitsByKey)
+        for key, unit in pairs(unitsByKey) do
+            local current = unit.grade or UNGRADED
+            local previous = observedGrades[key]
+            if previous == nil then
+                observedGrades[key] = current
+            elseif previous ~= current then
+                observedGrades[key] = current
+                stats.changes += 1
+                local oldName = previous == UNGRADED and "Ungraded" or previous
+                local newName = current == UNGRADED and "Ungraded" or current
+                local target = selectedTargets[key]
+                local message = string.format("%s: %s -> %s", unit.name, oldName, newName)
+                if target then
+                    message = message .. string.format(" (target %s)", target)
+                    if targetsReached(unit.grade, target)
+                        and not targetsReached(previous == UNGRADED and nil or previous, target) then
+                        stats.targets += 1
+                        message = message .. " - target reached"
+                    end
+                end
+                log(message)
+                refreshStats()
+            end
+        end
+    end
+
+    local function workerStep(shouldContinue)
+        local units = scanOwnedWinterUnits()
+        latestUnits = units
+        local byKey = {}
+        for _, u in ipairs(units) do byKey[u.key] = u end
+        lastSnowflakes = readSnowflakes() or lastSnowflakes
+        updateObservations(byKey)
+        refreshStats()
+        refreshStatus(units)
+        if not rollRemote then return end
+
+        local active = true
+        if WinterConfig and type(WinterConfig.IsActive) == "function" then
+            local ok, value = pcall(WinterConfig.IsActive)
+            if ok then active = value == true end
+        end
+        if not active then
+            local now = os.clock()
+            if now - lastInactiveLogAt > 10 then
+                lastInactiveLogAt = now
+                log("Christmas Event is not active - grade rolls paused.")
+            end
+            return
+        end
+
+        local eligible = {}
+        local selected = 0
+        for key, target in pairs(selectedTargets) do
+            local unit = byKey[key]
+            if unit and gradeOrder[target] then
+                selected += 1
+                if not targetsReached(unit.grade, target) then
+                    eligible[#eligible + 1] = unit
+                end
+            end
+        end
+        if selected == 0 or #eligible == 0 then return end
+
+        local now = os.clock()
+        if now < nextRollAt then return end
+
+        local root = getRoot()
+        if not root then return end
+        local inside, zone, teleportTarget = ensureInGradeZone(root)
+        if not zone then return end
+        if not inside then
+            if AC.teleport(root, teleportTarget) then
+                stats.teleports += 1
+                log("Moved to the Winter Grades stall automatically.")
+                nextRollAt = os.clock() + AC.jitter(0.34, 0.1)
+            else
+                nextRollAt = os.clock() + 0.5
+            end
+            return
+        end
+
+        local unit = eligible[rng:NextInteger(1, #eligible)]
+        local cost = tonumber(unit.cost) or 0
+        if lastSnowflakes and cost > 0 and lastSnowflakes < cost then
+            local nowSnow = os.clock()
+            if nowSnow - lastNoSnowLogAt > 10 then
+                lastNoSnowLogAt = nowSnow
+                log(string.format("Not enough snowflakes: need %s per roll, have %s.",
+                    formatOdds(cost), formatOdds(lastSnowflakes)))
+            end
+            nextRollAt = os.clock() + 0.75
+            return
+        end
+
+        local firedAt = os.clock()
+        AC.trackRemote()
+        local ok, err = pcall(function()
+            rollRemote:FireServer(unit.rawKey, true)
+        end)
+        if not ok then
+            stats.errors += 1
+            AC.noteError()
+            log("Grade roll error: " .. tostring(err))
+            nextRollAt = os.clock() + 0.5
+        else
+            stats.rolls += 1
+            -- Server debounce is 0.25s per player. Fire just after it with a jittered
+            -- margin, plus a rare extra human-like pause to avoid a perfectly fixed cadence.
+            local gap = AC.jitter(0.272, 0.022)
+            if stats.rolls % 17 == 0 then
+                gap += rng:NextNumber(0.03, 0.10)
+            end
+            nextRollAt = firedAt + gap
+            AC.markRemote("WinterGradeRoll", gap)
+        end
+        refreshStats()
+        refreshStatus(units)
+    end
+
+    local function ensureWorker()
+        if workerBusy then return end
+        workerBusy = true
+        task.spawn(function()
+            while running do
+                local token = runToken
+                local shouldContinue = function() return running and runToken == token end
+                while shouldContinue() do
+                    local ok, err = pcall(workerStep, shouldContinue)
+                    if not ok then
+                        stats.errors += 1
+                        log("Worker error: " .. tostring(err))
+                        task.wait(0.5)
+                    end
+                    task.wait(0.05)
+                end
+            end
+            workerBusy = false
+        end)
+    end
+
+    local function setRunning(enabled)
+        enabled = enabled and true or false
+        if enabled then
+            if running then return end
+            running = true
+            runToken += 1
+            nextRollAt = 0
+            lastInactiveLogAt = -math.huge
+            log("Auto Winter Grades enabled (auto-stall + direct RE.Roll with skipProtected).")
+            if selectedCount() == 0 then
+                log("No unit targets selected yet - pick a target grade in Winter Grade Unit Targets.")
+            end
+            ensureWorker()
+        else
+            if not running then return end
+            running = false
+            runToken += 1
+            refreshStatus()
+            log("Auto Winter Grades disabled.")
+        end
+    end
+
+    autoTab:CreateSection({ name = "Auto Winter Grades" })
+    autoToggle = autoTab:CreateToggle({
+        name = "Auto Winter Grades",
+        description = "Automatically moves to the Winter Grades stall and fires RE.Roll(unitKey, true) just after the 0.25s server debounce until each selected unit reaches its target grade. Bypasses protected-grade guard.",
+        value = false,
+        flag = "AutoWinterGradesEnabled",
+        forgetState = true,
+        callback = function(enabled) setRunning(enabled) end,
+    })
+    autoTab:CreateButton({
+        name = "Rescan owned winter units",
+        description = "Refreshes the owned winter unit list and preserves your existing target selections.",
+        callback = function()
+            rebuildUnitRows()
+            log(string.format("Scanned inventory: %d winter unit(s) found.", #latestUnits))
+        end,
+    })
+    statusText = autoTab:CreateText({ name = "Grade status", text = "Off - enable Auto Winter Grades to start." })
+    rollsStat = autoTab:CreateStat({ name = "Grade rolls", value = 0 })
+    changesStat = autoTab:CreateStat({ name = "Grade changes", value = 0 })
+    targetsStat = autoTab:CreateStat({ name = "Targets reached", value = 0 })
+    snowStat = autoTab:CreateStat({ name = "Snowflakes", value = "0" })
+
+    settingsTab:CreateSection({ name = "Auto Winter Grades - Log" })
+    unitConsole = settingsTab:CreateConsole({
+        name = "Grade log",
+        height = 140,
+        follow = true,
+        maxLines = MAX_LOG_LINES,
+    })
+    for _, line in ipairs(logLines) do unitConsole:Append(line) end
+
+    settingsTab:CreateButton({
+        name = "Clear grade log",
+        callback = function()
+            table.clear(logLines)
+            if unitConsole then unitConsole:Clear() end
+        end,
+    })
+    settingsTab:CreateButton({
+        name = "Reset grade stats",
+        callback = function()
+            stats.rolls, stats.changes, stats.targets, stats.errors, stats.teleports = 0, 0, 0, 0, 0
+            refreshStats()
+            refreshStatus()
+            log("Grade stats reset.")
+        end,
+    })
+
+    rebuildUnitRows()
+    refreshStats()
+    refreshStatus()
+
+    local function cleanup()
+        running = false
+        runToken += 1
+    end
+
+    WinterGrade.cleanup = cleanup
+    WinterGrade.remote = rollRemote
+
+    getgenv().__AutoWinterGradeCleanup = cleanup
+    getgenv().__AutoWinterGrade = {
+        setAuto = function(enabled)
+            enabled = enabled and true or false
+            if autoToggle then pcall(function() autoToggle:Set(enabled) end) end
+            setRunning(enabled)
+        end,
+        rescan = function()
+            rebuildUnitRows()
+            return #latestUnits
+        end,
+        setTarget = function(unitKey, targetGrade)
+            local key = tostring(unitKey)
+            if targetGrade == nil or targetGrade == "Off" then
+                selectedTargets[key] = nil
+            elseif gradeOrder[targetGrade] then
+                selectedTargets[key] = targetGrade
+            else
+                return false
+            end
+            rebuildUnitRows()
+            return true
+        end,
+        getState = function()
+            local selected = {}
+            for key, target in pairs(selectedTargets) do selected[key] = target end
+            local grades = {}
+            for _, u in ipairs(latestUnits) do
+                grades[u.key] = {
+                    name = u.name,
+                    grade = u.grade,
+                    cost = u.cost,
+                    mutation = u.mutation,
+                }
+            end
+            local selectedN, reachedN = selectedCount()
+            return {
+                running = running,
+                workerBusy = workerBusy,
+                inWinter = isInWinter(),
+                rolls = stats.rolls,
+                changes = stats.changes,
+                targets = stats.targets,
+                errors = stats.errors,
+                teleports = stats.teleports,
+                snowflakes = lastSnowflakes,
+                selectedCount = selectedN,
+                reachedCount = reachedN,
+                selected = selected,
+                grades = grades,
+                log = table.concat(logLines, "\n"),
+            }
+        end,
+        cleanup = cleanup,
+    }
+
+    if rollRemote then
+        log(string.format("Auto Winter Grades ready | owned winter units: %d | grades: %d | default target: %s",
+            #latestUnits, #grades, tostring(DEFAULT_TARGET)))
+    else
+        warn("[Dabo Hub] WinterGradeService RE.Roll not found - Auto Winter Grades disabled.")
     end
 end
 
@@ -2713,7 +3809,7 @@ end
 settingsTab:CreateSection({ name = "About Dabo Hub" })
 settingsTab:CreateText({
     name = "[ D ] DABO HUB",
-    text = "Dabo Hub - Winter Event Suite. Winter Auto Farm tab runs Winter Roll, Winter Fishing and Christmas Presents (teleport to each landing + auto open). Settings tab tunes timing, shows logs, resets stats and holds this panel. All modules run on independent workers.",
+    text = "Dabo Hub - Winter Event Suite. Winter Auto Farm runs Winter Roll, Winter Fishing, Auto Christmas Present (teleport + open in one toggle) and Auto Winter Grades (auto-stall, per-unit targets). Auto Farm runs Auto Dice Roll (timed to the live server cooldown) and Fast Travel (Winter Event Portal / Hub). Settings holds timing, logs, stats and this panel. All modules run on independent workers.",
 })
 settingsTab:CreateButton({
     name = "Unload Dabo Hub",
@@ -2731,6 +3827,9 @@ local function suiteCleanup()
     pcall(WinterRoll.cleanup)
     pcall(PerfectReel.cleanup)
     pcall(ChristmasPresents.cleanup)
+    pcall(FarmRoll.cleanup)
+    pcall(ChristmasTravel.cleanup)
+    pcall(WinterGrade.cleanup)
     DaboUI:SaveConfig()
     if DaboUI.ScreenGui then
         pcall(function() DaboUI.ScreenGui:Destroy() end)
