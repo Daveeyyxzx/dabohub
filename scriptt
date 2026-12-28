@@ -12,13 +12,9 @@
 -- 0. Tear down previous run
 -- ============================================================================
 do
-    -- Keep a pending Event Finder hop state across hub reloads; an explicit Unload still clears it.
-    local savedFinderState = nil
-    pcall(function()
-        if type(isfile) == "function" and type(readfile) == "function" and isfile("dabohub_event_finder.json") then
-            savedFinderState = readfile("dabohub_event_finder.json")
-        end
-    end)
+    -- Reload flag: set while an old hub copy is being replaced so its cleanup keeps the
+    -- Event Finder state file (an explicit Unload still clears it).
+    getgenv().__DaboHubReloading = os.clock()
     local prev = getgenv().__DaboHubCleanup
     if type(prev) == "function" then
         pcall(prev)
@@ -73,11 +69,6 @@ do
     getgenv().__AutoFusePotion = nil
     getgenv().__EventFinder = nil
     getgenv().__DaboHubTeleporting = nil
-    if type(savedFinderState) == "string" and savedFinderState ~= "" and savedFinderState ~= "{}" then
-        pcall(function()
-            if type(writefile) == "function" then writefile("dabohub_event_finder.json", savedFinderState) end
-        end)
-    end
 end
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -86,6 +77,15 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+    -- Auto-exec/teleport loaders can beat player creation; the hub must wait or it dies
+    -- on the first LocalPlayer access (sidebar avatar).
+    local waitedSince = os.clock()
+    while not Players.LocalPlayer and os.clock() - waitedSince < 30 do
+        task.wait(0.1)
+    end
+    LocalPlayer = Players.LocalPlayer
+end
 
 -- Prefer the executor's protected UI container when available (hides the hub from
 -- ordinary CoreGui scans and keeps the ScreenGui alive across respawns).
@@ -273,12 +273,18 @@ do
     local avatar = new("ImageLabel", { Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(6, 5),
         BackgroundColor3 = THEME.hover, BorderSizePixel = 0 }, userCard)
     corner(avatar, 12)
-    task.spawn(function()
-        local ok, img = pcall(Players.GetUserThumbnailAsync, Players, LocalPlayer.UserId,
-            Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
-        if ok then avatar.Image = img end
-    end)
-    label(userCard, LocalPlayer.DisplayName, UDim2.new(1, -40, 1, 0), UDim2.fromOffset(36, 0), { TextWrapped = true })
+    if LocalPlayer then
+        task.spawn(function()
+            local ok, img = pcall(function()
+                return Players:GetUserThumbnailAsync(LocalPlayer.UserId,
+                    Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+            end)
+            if ok then avatar.Image = img end
+        end)
+        label(userCard, LocalPlayer.DisplayName, UDim2.new(1, -40, 1, 0), UDim2.fromOffset(36, 0), { TextWrapped = true })
+    else
+        label(userCard, "Dabo Hub", UDim2.new(1, -40, 1, 0), UDim2.fromOffset(36, 0), { TextWrapped = true })
+    end
 
     -- Window size, minimize and maximize, all animated
     local PILL_HOME = UDim2.new(0.5, 0, 0, 30) -- top centre, a little below the edge
@@ -4364,8 +4370,11 @@ local EventFinder = {}
 do
     local HttpService = game:GetService("HttpService")
     local TeleportService = game:GetService("TeleportService")
-    local STATE_FILE = "dabohub_event_finder.json"
-    local HOP_FILE = "dabohub_event_hop.lua"
+    -- State and hop worker are scoped per account: several injected clients share one
+    -- executor workspace, and a shared file lets one account hijack another's hunt.
+    local ACCOUNT_TAG = tostring(LocalPlayer and LocalPlayer.UserId or "0")
+    local STATE_FILE = "dabohub_event_finder_" .. ACCOUNT_TAG .. ".json"
+    local HOP_FILE = "dabohub_event_hop_" .. ACCOUNT_TAG .. ".lua"
     local COUNTDOWN = 5
     local STATE_MAX_AGE = 180
     local MAX_RECENT_SERVERS = 12
@@ -4530,6 +4539,7 @@ do
             updatedAt = os.time(),
             jobId = game.JobId,
             placeId = game.PlaceId,
+            userId = LocalPlayer and LocalPlayer.UserId or nil,
         }
         if type(extra) == "table" then
             for k, v in pairs(extra) do data[k] = v end
@@ -4549,8 +4559,7 @@ do
 local MODE = __MODE__
 local TARGET = __TARGET__
 local COUNTDOWN = 5
-local STATE_FILE = "dabohub_event_finder.json"
-local HOP_FILE = "dabohub_event_hop.lua"
+local STATE_FILE, HOP_FILE
 local HttpService = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
 local LocalPlayer = game:GetService("Players").LocalPlayer
@@ -4562,7 +4571,7 @@ local function writeState(extra)
     if type(writefile) ~= "function" then return end
     local data = {
         enabled = MODE, mode = MODE, target = TARGET, updatedAt = os.time(),
-        jobId = game.JobId, placeId = game.PlaceId,
+        jobId = game.JobId, placeId = game.PlaceId, fromJobId = game.JobId,
     }
     if type(extra) == "table" then for k, v in pairs(extra) do data[k] = v end end
     pcall(function() writefile(STATE_FILE, HttpService:JSONEncode(data)) end)
@@ -4613,7 +4622,15 @@ end
 local function queueNext()
     if type(queue_on_teleport) ~= "function" then return end
     pcall(queue_on_teleport, [==[
-local ok, src = pcall(readfile, "dabohub_event_hop.lua")
+task.wait(1)
+local t0 = os.clock()
+while (not game:IsLoaded() or not game:GetService("Players").LocalPlayer) and os.clock() - t0 < 25 do
+    task.wait(0.25)
+end
+local lp = game:GetService("Players").LocalPlayer
+local ok, src = pcall(function()
+    return readfile("dabohub_event_hop_" .. tostring(lp and lp.UserId or "0") .. ".lua")
+end)
 if ok and type(src) == "string" then
     local fn = loadstring(src, "dabohub_event_hop")
     if fn then pcall(fn) end
@@ -4670,7 +4687,18 @@ if not game:IsLoaded() then
     local t0 = os.clock()
     while not game:IsLoaded() and os.clock() - t0 < 15 do task.wait(0.2) end
 end
+do
+    local t0lp = os.clock()
+    while not game:GetService("Players").LocalPlayer and os.clock() - t0lp < 20 do task.wait(0.2) end
+    LocalPlayer = game:GetService("Players").LocalPlayer
+end
+local ACCOUNT_TAG = tostring(LocalPlayer and LocalPlayer.UserId or "0")
+STATE_FILE = "dabohub_event_finder_" .. ACCOUNT_TAG .. ".json"
+HOP_FILE = "dabohub_event_hop_" .. ACCOUNT_TAG .. ".lua"
 local state = readState()
+if state and type(state.fromJobId) == "string" and state.fromJobId ~= "" then
+    recent[#recent + 1] = state.fromJobId
+end
 if state and (state.mode ~= MODE or state.target ~= TARGET or state.enabled ~= MODE) then
     return
 end
@@ -4740,6 +4768,10 @@ end
         if type(queue_on_teleport) ~= "function" then return false end
         local ok = pcall(queue_on_teleport, [==[
 task.wait(1.2)
+local t0 = os.clock()
+while (not game:IsLoaded() or not game:GetService("Players").LocalPlayer) and os.clock() - t0 < 25 do
+    task.wait(0.25)
+end
 local hubLoaded = false
 local okRead, src = pcall(function()
     if type(readfile) ~= "function" then return nil end
@@ -4750,7 +4782,10 @@ if okRead and type(src) == "string" and src:find("Dabo Hub", 1, true) then
     if fn then hubLoaded = pcall(fn) end
 end
 if not hubLoaded then
-    local okHop, hopSrc = pcall(function() return readfile("dabohub_event_hop.lua") end)
+    local okHop, hopSrc = pcall(function()
+        local lp = game:GetService("Players").LocalPlayer
+        return readfile("dabohub_event_hop_" .. tostring(lp and lp.UserId or "0") .. ".lua")
+    end)
     if okHop and type(hopSrc) == "string" then
         local fn = loadstring(hopSrc, "dabohub_event_hop")
         if fn then pcall(fn) end
@@ -4766,7 +4801,7 @@ end
         if not serverId then return false, err or "no public servers available" end
         local source = buildHopWorkerSource(mode, st.target)
         if type(writefile) == "function" then pcall(function() writefile(HOP_FILE, source) end) end
-        writeState({ status = "hopping", serverId = serverId, found = false, foundName = nil })
+        writeState({ status = "hopping", serverId = serverId, found = false, foundName = nil, fromJobId = game.JobId })
         queueTeleportReload()
         local optsOk, opts = pcall(function() return Instance.new("TeleportOptions") end)
         if optsOk and opts then pcall(function() opts.ServerInstanceId = serverId end) end
@@ -4791,6 +4826,7 @@ end
         st.status = "found"
         st.foundName = name
         st.hopAt = 0
+        st.hopFails = 0
         stats.found += 1
         stats.lastResult = string.format("Found %s: %s", modeKind(mode), tostring(name))
         local message = string.format("%s found: %s is active on this server!", mode == "biome" and "Biome" or "Weather", tostring(name))
@@ -4862,6 +4898,7 @@ end
         local ok, result = attemptHop(mode, st)
         if ok then
             stats.hops += 1
+            st.hopFails = 0
             stats.lastResult = "Hopping to " .. tostring(result)
             st.status = "hopping"
             st.hopRequestedAt = now
@@ -4871,10 +4908,12 @@ end
             writeState({ status = "hopping", serverId = result, found = false, foundName = nil })
         else
             stats.errors += 1
+            st.hopFails = (tonumber(st.hopFails) or 0) + 1
+            -- Back off when the server list API keeps failing (rate limit, hub downtime).
+            local retryIn = COUNTDOWN + math.min(15, st.hopFails * 2.5)
             stats.lastResult = "Hop failed: " .. tostring(result)
-            log("Server hop failed: " .. tostring(result))
-            beginCountdown(mode, COUNTDOWN, name)
-            setModeStatus(mode, string.format("Hop failed (%s) - retrying in %.1fs.", tostring(result), COUNTDOWN))
+            log(string.format("Server hop failed (%s) - retrying in %.0fs.", tostring(result), retryIn))
+            beginCountdown(mode, retryIn, name)
         end
         refreshStats()
     end
@@ -4912,10 +4951,11 @@ end
         for _, mode in ipairs({ "biome", "weather" }) do
             local st = modeState[mode]
             st.status, st.foundName, st.hopAt, st.hopRequestedAt = "idle", nil, 0, 0
-            setModeStatus(mode, "Off.")
+            st.hopFails = 0
         end
         recentServers = {}
-        clearState()
+        -- Keep the state file when a new hub copy is replacing this one mid-hunt.
+        if not getgenv().__DaboHubReloading then clearState() end
         refreshStats()
     end
 
@@ -5127,6 +5167,11 @@ end
                 local target = type(state.target) == "string" and state.target or "Any"
                 local options = mode == "biome" and biomeOptions or weatherOptions
                 if not table.find(options, target) then target = "Any" end
+                -- Do not hop straight back to the server we just left.
+                if type(state.fromJobId) == "string" and state.fromJobId ~= ""
+                    and not table.find(recentServers, state.fromJobId) then
+                    recentServers[#recentServers + 1] = state.fromJobId
+                end
                 modeState[mode].target = target
                 local dd = mode == "biome" and biomeDropdown or weatherDropdown
                 if dd then pcall(function() dd:Set(target) end) end
@@ -5184,5 +5229,6 @@ local function suiteCleanup()
 end
 
 getgenv().__DaboHubCleanup = suiteCleanup
+getgenv().__DaboHubReloading = nil
 
 print("[Dabo Hub] Loaded. Custom UI + upgraded draggable pill active (no Rayfield).")
